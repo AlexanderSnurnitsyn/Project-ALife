@@ -1,0 +1,40 @@
+# Secrets
+.env
+
+# База данных
+*.db
+*.db-shm
+*.db-wal
+
+# Датасеты и предсказания (генерируются скриптами)
+*.parquet
+*.csv
+
+# Data папка
+
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Logs
+logs/
+*.log
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
+
+*.pt
+*.txt
+*.json
+*.csv
+*.zip
+*.safetensors
+
+

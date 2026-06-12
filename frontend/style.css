@@ -1,0 +1,412 @@
+/* ── Переменные ── */
+:root {
+  --bg:        #080b10;
+  --surface:   #0f1520;
+  --surface2:  #162030;
+  --border:    #1e3050;
+  --accent:    #00c8ff;
+  --accent2:   #7b61ff;
+  --text:      #cdd9e8;
+  --text-dim:  #5a7090;
+  --danger:    #ff4060;
+  --success:   #00e57a;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --sidebar-w: 260px;
+}
+
+/* ── Сброс и база ── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow: hidden;
+  height: 100vh;
+}
+
+#app {
+  display: grid;
+  grid-template-columns: 1fr var(--sidebar-w);
+  height: 100vh;
+}
+
+/* ── Канвас ── */
+#world {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  background: var(--bg);
+}
+
+/* ── Сайдбар ── */
+#sidebar {
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#sidebar header {
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#sidebar header h1 {
+  font-size: 18px;
+  letter-spacing: 4px;
+  color: var(--accent);
+  text-shadow: 0 0 12px var(--accent);
+}
+
+.badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+.badge.disconnected { color: var(--danger);  background: rgba(255,64,96,.12); }
+.badge.connected    { color: var(--success); background: rgba(0,229,122,.12); }
+
+/* ── Статистика ── */
+#stats {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--text-dim);
+}
+.stat-row span:last-child { color: var(--text); font-weight: 600; }
+
+.dot { font-size: 10px; margin-right: 3px; margin-left: 8px; }
+.dot.herbivore { color: #4fc3f7; }
+.dot.carnivore { color: #ef5350; }
+.dot.omnivore  { color: #ab47bc; }
+
+/* ── Управление ── */
+#controls {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+button {
+  background: var(--surface2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 12px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  transition: border-color .15s, color .15s;
+}
+button:hover { border-color: var(--accent); color: var(--accent); }
+
+#btn-pause { width: 100%; }
+#btn-pause.paused { border-color: var(--accent2); color: var(--accent2); }
+
+#speed-btns { display: flex; gap: 6px; }
+.speed-btn { flex: 1; }
+.speed-btn.active { border-color: var(--accent); color: var(--accent); }
+
+/* ── Лента событий ── */
+#events {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px;
+}
+#events h2 { font-size: 11px; color: var(--text-dim); letter-spacing: 2px; margin-bottom: 8px; }
+
+#event-list {
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+#event-list li {
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 5px 8px;
+  background: var(--surface2);
+  border-radius: 4px;
+  border-left: 2px solid var(--accent2);
+  line-height: 1.4;
+}
+
+/* Затемнение неактивных элементов графа */
+.cy-dimmed {
+  opacity: 0.08 !important;
+}
+
+/* Кнопка скачивания */
+#insp-download {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 13px;
+  padding: 0 6px;
+  border-radius: 4px;
+}
+#insp-download:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.panel {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  width: 560px;
+  min-width: 280px;
+  min-height: 300px;
+  max-width: 90vw;
+  max-height: 90vh;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(0,0,0,.6);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 100;
+  /* resize убран — делаем вручную */
+}
+.panel.hidden { display: none; }
+
+.stat-diet-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.diet-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.diet-chip span { color: var(--text); font-weight: 600; }
+.diet-chip.herbivore { border-color: rgba(79, 195, 247, 0.3); }
+.diet-chip.carnivore { border-color: rgba(239, 83,  80,  0.3); }
+.diet-chip.omnivore  { border-color: rgba(171, 71,  188, 0.3); }
+/* Индикатор времени суток */
+#s-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#s-time-icon {
+  font-size: 13px;
+  width: 16px;
+  text-align: center;
+  transition: opacity .5s;
+}
+
+#s-time-bar-wrap {
+  position: relative;
+  width: 72px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    #0a0f1e 0%,      /* полночь */
+    #1a3a6a 25%,     /* рассвет */
+    #f5c842 50%,     /* полдень */
+    #e07830 75%,     /* закат   */
+    #0a0f1e 100%     /* полночь */
+  );
+  overflow: visible;
+}
+
+#s-time-cursor {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1.5px solid rgba(0,0,0,0.4);
+  transform: translate(-50%, -50%);
+  transition: left .4s ease;
+  box-shadow: 0 0 4px rgba(255,255,255,0.6);
+}
+/* Ручка ресайза — правый верхний угол */
+.panel-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  cursor: ne-resize;
+  z-index: 10;
+}
+.panel-resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-top: 2px solid var(--text-dim);
+  border-right: 2px solid var(--text-dim);
+  border-radius: 0 3px 0 0;
+  transition: border-color .15s;
+}
+.panel-resize-handle:hover::before {
+  border-color: var(--accent);
+}
+
+/* Легенда графа */
+#brain-legend {
+  padding: 5px 14px;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 10px;
+  color: var(--text-dim);
+  border-top: 1px solid var(--border);
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.legend-line {
+  width: 16px;
+  height: 2px;
+  flex-shrink: 0;
+}
+
+
+.panel-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--accent);
+}
+#insp-close {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 14px;
+  padding: 0 4px;
+}
+#insp-close:hover { color: var(--danger); border-color: transparent; }
+
+#insp-meta {
+  padding: 8px 14px;
+  font-size: 11px;
+  color: var(--text-dim);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.meta-chip {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 7px;
+}
+
+/* Граф растягивается на всё доступное место в панели */
+#brain-graph {
+  flex: 1;           /* было height: 220px */
+  min-height: 180px;
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+}
+
+/* Геном — скролл если не влезает */
+#genome-grid {
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+  font-size: 11px;
+  border-top: 1px solid var(--border);
+  max-height: 160px;
+  overflow-y: auto;
+}
+.gene-row { display: flex; justify-content: space-between; color: var(--text-dim); }
+.gene-row span:last-child { color: var(--text); }
+
+/* ── Тосты ── */
+#toasts {
+  position: fixed;
+  bottom: 20px;
+  right: 290px;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  z-index: 200;
+  pointer-events: none;
+}
+.toast {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent2);
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-size: 12px;
+  color: var(--text);
+  animation: toast-in .2s ease, toast-out .3s ease 2.7s forwards;
+  pointer-events: none;
+}
+@keyframes toast-in  { from { opacity:0; transform:translateY(8px) } }
+@keyframes toast-out { to   { opacity:0; transform:translateY(-4px) } }
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* Геном — прогресс-бары */
+.gene-bar-wrap {
+  background: var(--surface2);
+  border-radius: 2px;
+  height: 3px;
+  margin-bottom: 4px;
+  overflow: hidden;
+}
+.gene-bar {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width .3s ease;
+}

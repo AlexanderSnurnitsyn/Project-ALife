@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ALife Simulator</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    /* ── Setup overlay ────────────────────────────────────── */
+    #setup-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      transition: opacity 0.35s ease;
+    }
+    #setup-overlay.fading { opacity: 0; pointer-events: none; }
+    #setup-overlay.hidden { display: none; }
+
+    #setup-modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      width: min(860px, 100%);
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.6);
+    }
+
+    #setup-header {
+      padding: 20px 24px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    #setup-header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      letter-spacing: 0.05em;
+      color: var(--text);
+    }
+    #setup-header p {
+      margin: 0;
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    /* ── Preset bar ───────────────────────────────────────── */
+    #setup-presets {
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    #setup-presets label {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      white-space: nowrap;
+      margin-right: 2px;
+    }
+    #preset-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      flex: 1;
+    }
+    .preset-empty {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      font-style: italic;
+    }
+    .preset-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 6px 2px 8px;
+      font-size: 0.78rem;
+      color: var(--text);
+    }
+    .preset-chip-name {
+      cursor: pointer;
+    }
+    .preset-chip-name:hover { color: var(--accent); }
+    .preset-chip-del {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 0.85rem;
+      line-height: 1;
+    }
+    .preset-chip-del:hover { color: var(--danger); }
+
+    /* Save preset row */
+    #preset-save-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      margin-left: auto;
+    }
+    #preset-name-input {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 0.78rem;
+      padding: 3px 8px;
+      width: 120px;
+      outline: none;
+    }
+    #preset-name-input:focus { border-color: var(--accent); }
+    #preset-name-input::placeholder { color: var(--text-dim); }
+    #btn-save-preset {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 0.75rem;
+      padding: 3px 10px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    #btn-save-preset:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── Form grid ────────────────────────────────────────── */
+    #setup-form {
+      padding: 16px 24px;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      flex: 1;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .setup-group {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 14px 16px;
+    }
+    .setup-group h3 {
+      margin: 0 0 12px;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-dim);
+    }
+
+    .setup-row { margin-bottom: 10px; }
+    .setup-row:last-child { margin-bottom: 0; }
+
+    .setup-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 4px;
+    }
+    .setup-row-top label {
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+    .setup-val {
+      font-size: 0.78rem;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      min-width: 42px;
+      text-align: right;
+    }
+
+    .setup-row input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 14px;
+    }
+
+    /* ── Footer ───────────────────────────────────────────── */
+    #setup-footer {
+      padding: 14px 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      flex-shrink: 0;
+    }
+
+    #btn-start-sim {
+      background: var(--accent);
+      color: #000;
+      border: none;
+      border-radius: 5px;
+      padding: 8px 28px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    #btn-start-sim:hover { opacity: 0.85; }
+    #btn-start-sim:active { opacity: 0.7; }
+
+    /* Responsive: одна колонка на узких экранах */
+    @media (max-width: 600px) {
+      #setup-form { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+
+    <!-- ── Setup overlay ──────────────────────────────────── -->
+    <div id="setup-overlay">
+      <div id="setup-modal">
+
+        <div id="setup-header">
+          <h1>🧬 ALife Simulator</h1>
+          <p>Настройте параметры перед запуском</p>
+        </div>
+
+        <div id="setup-presets">
+          <label>Пресеты</label>
+          <div id="preset-chips"></div>
+          <div id="preset-save-row">
+            <input id="preset-name-input" type="text" placeholder="Имя пресета" maxlength="32" />
+            <button id="btn-save-preset">💾 Сохранить</button>
+          </div>
+        </div>
+
+        <!-- Ползунки генерируются через ui.js -->
+        <div id="setup-form"></div>
+
+        <div id="setup-footer">
+          <button id="btn-start-sim">▶ Запустить симуляцию</button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── Основной интерфейс ──────────────────────────────── -->
+    <div id="world"></div>
+
+    <aside id="sidebar">
+      <header>
+        <h1>ALife</h1>
+        <div id="connection-status" class="badge disconnected">● offline</div>
+      </header>
+
+      <section id="stats">
+        <div class="stat-row"><span>Тик</span><span id="s-tick">—</span></div>
+        <div class="stat-row"><span>Популяция</span><span id="s-pop">—</span></div>
+        <div class="stat-row"><span>Еда</span><span id="s-food">—</span></div>
+        <div class="stat-row"><span>Трупы</span><span id="s-corpses">—</span></div>
+        <div class="stat-row"><span>Ср. поколение</span><span id="s-gen">—</span></div>
+        <div class="stat-row">
+          <span>Время суток</span>
+          <span id="s-time">
+            <span id="s-time-icon">☀️</span>
+            <span id="s-time-bar-wrap">
+              <span id="s-time-bar"></span>
+              <span id="s-time-cursor"></span>
+            </span>
+          </span>
+        </div>
+        <div class="stat-diet-row">
+          <span class="diet-chip herbivore">
+            <svg viewBox="0 0 12 12" width="11" height="11"><circle cx="6" cy="6" r="5" fill="none" stroke="#4fc3f7" stroke-width="1.5"/></svg>
+            Herb <span id="s-herb">0</span>
+          </span>
+          <span class="diet-chip carnivore">
+            <svg viewBox="0 0 12 12" width="11" height="11"><polygon points="6,1 11,11 1,11" fill="none" stroke="#ef5350" stroke-width="1.5"/></svg>
+            Carn <span id="s-carn">0</span>
+          </span>
+          <span class="diet-chip omnivore">
+            <svg viewBox="0 0 12 12" width="11" height="11"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="#ab47bc" stroke-width="1.5"/></svg>
+            Omni <span id="s-omni">0</span>
+          </span>
+        </div>
+      </section>
+
+      <section id="controls">
+        <button id="btn-pause">⏸ Пауза</button>
+        <div id="speed-btns">
+          <button class="speed-btn active" data-speed="1">1×</button>
+          <button class="speed-btn" data-speed="5">5×</button>
+          <button class="speed-btn" data-speed="20">20×</button>
+        </div>
+      </section>
+
+      <section id="events">
+        <h2>События</h2>
+        <ul id="event-list"></ul>
+      </section>
+    </aside>
+
+    <div id="inspector" class="panel hidden">
+      <div class="panel-resize-handle" id="insp-resize"></div>
+      <div class="panel-header">
+        <span id="insp-title">Существо #—</span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button id="insp-download" title="Скачать слепок сознания">⬇</button>
+          <button id="insp-close">✕</button>
+        </div>
+      </div>
+      <div id="insp-meta"></div>
+      <div id="brain-graph"></div>
+      <div id="brain-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#4fc3f7"></div><span>еда</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ce93d8"></div><span>существа</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ef9a9a"></div><span>боль</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#69f0ae"></div><span>движение</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ff5252"></div><span>атака</span></div>
+        <div class="legend-item"><div class="legend-line" style="background:#00e57a"></div><span>возбуждение</span></div>
+        <div class="legend-item"><div class="legend-line" style="background:#ff4060"></div><span>торможение</span></div>
+      </div>
+      <div id="genome-grid"></div>
+    </div>
+
+    <div id="toasts"></div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.4.2/pixi.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.29.2/cytoscape.min.js"></script>
+  <script type="module" src="js/ws.js"></script>
+</body>
+</html>
