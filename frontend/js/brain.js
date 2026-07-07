@@ -1,10 +1,15 @@
 // brain.js
 
+
 let cy = null;
 let currentTopology = null;
 let currentBrainData = null; // для скачивания
 let dimmed = false;          // режим выделения нейрона
 
+
+// ── Этап 1: обновлённые множества узлов ──────────────────────────────────────
+// +3 новых инпута: age_normalized, genome_dist_nearest, last_interaction_result
+// +5 рекуррентных: prev_out_0..4 (конкатенируются к сенсорному вектору в brain.py)
 const INPUTS = new Set([
   'food_detected','food_distance','food_angle',
   'corpse_distance','corpse_angle',
@@ -13,6 +18,15 @@ const INPUTS = new Set([
   'separation','alignment','cohesion','flock_size',
   'own_energy','pain','time_of_day','smell_food','heard_call',
   'memory_0','memory_1','memory_2','memory_3',
+  // ── Этап 1: новые сенсорные инпуты ──────────────────────────────────────
+  'age_normalized',
+  'genome_dist_nearest',
+  'last_interaction_result',
+]);
+
+// Рекуррентные узлы (prev_out) — отдельная категория для стиля
+const RECURRENT = new Set([
+  'prev_out_0','prev_out_1','prev_out_2','prev_out_3','prev_out_4',
 ]);
 
 const OUTPUTS = new Set([
@@ -21,11 +35,15 @@ const OUTPUTS = new Set([
   'write_memory_0','write_memory_1','write_memory_2','write_memory_3',
 ]);
 
+
+// ── Этап 1: nodeCategory учитывает рекуррентные узлы ─────────────────────────
 function nodeCategory(id) {
-  if (INPUTS.has(id))  return 'input';
-  if (OUTPUTS.has(id)) return 'output';
+  if (RECURRENT.has(id)) return 'recurrent';
+  if (INPUTS.has(id))    return 'input';
+  if (OUTPUTS.has(id))   return 'output';
   return 'hidden';
 }
+
 
 function nodeColor(act) {
   const t = Math.abs(act);
@@ -35,12 +53,16 @@ function nodeColor(act) {
   return `rgb(${r},${g},${b})`;
 }
 
-function nodeBorder(act) {
+
+// ── Этап 1: отдельный цвет рамки для рекуррентных узлов ──────────────────────
+function nodeBorder(act, category) {
+  if (category === 'recurrent') return '#7b61ff';
   const t = Math.abs(act);
   if (t < 0.05) return '#1e3050';
   if (t < 0.4)  return '#1a6090';
   return '#00c8ff';
 }
+
 
 // ── Ресайз ───────────────────────────────────────────────────
 function initResize() {
@@ -71,6 +93,7 @@ function initResize() {
 
   document.addEventListener('mouseup', () => { dragging = false; });
 }
+
 
 // ── Cytoscape ────────────────────────────────────────────────
 function initCytoscape() {
@@ -108,6 +131,18 @@ function initCytoscape() {
         selector: 'node[category="hidden"]',
         style: { shape: 'diamond' },
       },
+      // ── Этап 1: стиль для рекуррентных prev_out узлов ────────────────────
+      // Форма: пятиугольник — визуально отличается от обычных инпутов (эллипс)
+      // Цвет рамки: фиолетовый #7b61ff — совпадает с цветом loop-рёбер
+      {
+        selector: 'node[category="recurrent"]',
+        style: {
+          shape:          'pentagon',
+          'border-color': '#7b61ff',
+          'border-width': 2,
+          'color':        '#a99dff',
+        },
+      },
       {
         selector: 'edge',
         style: {
@@ -141,16 +176,16 @@ function initCytoscape() {
       {
         selector: '.dimmed',
         style: {
-          'opacity':    0.06,
+          'opacity':      0.06,
           'text-opacity': 0.04,
         },
       },
       {
         selector: '.highlighted',
         style: {
-          'border-width':  3,
-          'border-color':  '#00c8ff',
-          'z-index':       10,
+          'border-width': 3,
+          'border-color': '#00c8ff',
+          'z-index':      10,
         },
       },
       {
@@ -171,13 +206,11 @@ function initCytoscape() {
     wheelSensitivity:    0.12,
   });
 
-  // ── Двойной клик по нейрону ───────────────────────────────
   cy.on('dblclick', 'node', e => {
     const node = e.target;
     highlightNeighborhood(node);
   });
 
-  // Клик по фону — сброс выделения
   cy.on('dblclick', e => {
     if (e.target === cy) clearHighlight();
   });
@@ -189,23 +222,20 @@ function initCytoscape() {
   }).observe(document.getElementById('brain-graph'));
 }
 
+
 // ── Выделение соседей ────────────────────────────────────────
 function highlightNeighborhood(node) {
   dimmed = true;
   cy.batch(() => {
-    // Всё затемняем
     cy.elements().removeClass('highlighted').addClass('dimmed');
-
-    // Сам узел + прямые соседи + связанные рёбра
-    const neighborhood = node.closedNeighborhood(); // node + edges + neighbours
+    const neighborhood = node.closedNeighborhood();
     neighborhood.removeClass('dimmed').addClass('highlighted');
-
-    // Рёбрам добавляем чуть большую ширину для выделения
     neighborhood.edges().forEach(edge => {
       edge.data('widthHL', (edge.data('width') ?? 1) * 2);
     });
   });
 }
+
 
 function clearHighlight() {
   if (!dimmed) return;
@@ -215,14 +245,21 @@ function clearHighlight() {
   });
 }
 
+
 // ── Раскладка ────────────────────────────────────────────────
+// Этап 1: рекуррентные prev_out узлы размещаются в отдельной колонке
+// между инпутами и скрытыми нейронами, чтобы граф читался слева направо:
+//   inputs → prev_out → hidden → outputs
 function computePositions(nodeIds, W, H) {
   const PAD      = 32;
   const MIN_STEP = 42;
 
-  const inputs  = [...nodeIds].filter(id => INPUTS.has(id));
-  const outputs = [...nodeIds].filter(id => OUTPUTS.has(id));
-  const hidden  = [...nodeIds].filter(id => !INPUTS.has(id) && !OUTPUTS.has(id));
+  const inputs    = [...nodeIds].filter(id => INPUTS.has(id));
+  const recurrent = [...nodeIds].filter(id => RECURRENT.has(id));
+  const outputs   = [...nodeIds].filter(id => OUTPUTS.has(id));
+  const hidden    = [...nodeIds].filter(id =>
+    !INPUTS.has(id) && !RECURRENT.has(id) && !OUTPUTS.has(id)
+  );
 
   const posMap = {};
 
@@ -234,20 +271,34 @@ function computePositions(nodeIds, W, H) {
     });
   }
 
-  placeColumn(inputs,  PAD + 20);
+  // Инпуты — левая колонка
+  placeColumn(inputs, PAD + 20);
+
+  // ── Этап 1: prev_out — вторая колонка (сразу после инпутов) ──────────────
+  if (recurrent.length > 0) {
+    const recX = PAD + 20 + Math.round((W - PAD * 2) * 0.22);
+    placeColumn(recurrent, recX);
+  }
+
+  // Выходы — правая колонка
   placeColumn(outputs, W - PAD - 20);
 
+  // Скрытые — центр (сдвигаемся вправо если есть prev_out)
   if (hidden.length > 0) {
-    const cols    = Math.max(1, Math.ceil(Math.sqrt(hidden.length)));
-    const rows    = Math.ceil(hidden.length / cols);
-    const colSpan = (W - PAD * 4) / (cols + 1);
+    const xStart = recurrent.length > 0
+      ? PAD + 20 + Math.round((W - PAD * 2) * 0.38)
+      : PAD * 2;
+    const xEnd   = W - PAD * 2 - 20;
+    const cols   = Math.max(1, Math.ceil(Math.sqrt(hidden.length)));
+    const rows   = Math.ceil(hidden.length / cols);
+    const colSpan = (xEnd - xStart) / Math.max(cols, 1);
     const rowSpan = Math.max(H - PAD * 2, rows * MIN_STEP);
     hidden.forEach((id, i) => {
       const col  = i % cols;
       const row  = Math.floor(i / cols);
       const frac = rows === 1 ? 0.5 : row / (rows - 1);
       posMap[id] = {
-        x: PAD * 2 + colSpan * (col + 1),
+        x: xStart + colSpan * (col + 0.5),
         y: PAD + frac * rowSpan,
       };
     });
@@ -256,9 +307,11 @@ function computePositions(nodeIds, W, H) {
   return posMap;
 }
 
+
 function nodeLabel(id, act) {
   return `${id}\n${act !== undefined ? act.toFixed(2) : '—'}`;
 }
+
 
 // ── Построение графа ─────────────────────────────────────────
 function buildGraph(data) {
@@ -285,8 +338,9 @@ function buildGraph(data) {
         category:    cat,
         label:       nodeLabel(id, act),
         color:       nodeColor(act),
-        borderColor: nodeBorder(act),
-        size:        cat === 'hidden' ? 18 : 22,
+        // ── Этап 1: передаём category в nodeBorder ─────────────────────────
+        borderColor: nodeBorder(act, cat),
+        size:        cat === 'hidden' ? 18 : cat === 'recurrent' ? 20 : 22,
       },
       position: posMap[id] ?? { x: W / 2, y: H / 2 },
     };
@@ -316,6 +370,7 @@ function buildGraph(data) {
   currentTopology = topologyKey(data);
 }
 
+
 // ── Обновление активаций ─────────────────────────────────────
 function updateActivations(data) {
   if (!cy) return;
@@ -323,8 +378,10 @@ function updateActivations(data) {
     cy.nodes().forEach(node => {
       const id  = node.id();
       const act = data.activations[id] ?? 0;
+      const cat = nodeCategory(id);
       node.data('color',       nodeColor(act));
-      node.data('borderColor', nodeBorder(act));
+      // ── Этап 1: передаём category в nodeBorder ─────────────────────────
+      node.data('borderColor', nodeBorder(act, cat));
       node.data('label',       nodeLabel(id, act));
     });
     cy.edges().forEach((edge, i) => {
@@ -338,9 +395,11 @@ function updateActivations(data) {
   });
 }
 
+
 function topologyKey(data) {
   return data.connections.map(c => `${c.src}>${c.dst}`).join('|');
 }
+
 
 // ── Скачивание слепка ────────────────────────────────────────
 function downloadSnapshot(data) {
@@ -351,6 +410,10 @@ function downloadSnapshot(data) {
     age:         data.age,
     energy:      data.energy,
     genome:      data.genome,
+    // ── Этап 1: добавляем новые поля в слепок ──────────────────────────────
+    age_normalized:          data.age_normalized          ?? null,
+    genome_dist_nearest:     data.genome_dist_nearest     ?? null,
+    last_interaction_result: data.last_interaction_result ?? null,
     brain: {
       nodes: [...new Set([
         ...Object.keys(data.activations),
@@ -381,6 +444,7 @@ function downloadSnapshot(data) {
   URL.revokeObjectURL(url);
 }
 
+
 // ── Публичный API ────────────────────────────────────────────
 export function showBrain(data) {
   currentBrainData = data;
@@ -408,6 +472,46 @@ export function showBrain(data) {
       </div>
     `).join('');
 
+  // ── Этап 1: блок новых полей инспектора ──────────────────────────────────
+  // Ищем или создаём контейнер #stage1-stats под genome-grid
+  let stage1El = document.getElementById('stage1-stats');
+  if (!stage1El) {
+    stage1El = document.createElement('div');
+    stage1El.id = 'stage1-stats';
+    stage1El.className = 'stage1-stats';
+    // Вставляем после genome-grid
+    const genomeGrid = document.getElementById('genome-grid');
+    genomeGrid?.insertAdjacentElement('afterend', stage1El);
+  }
+
+  const ageNorm = data.age_normalized          ?? null;
+  const gdist   = data.genome_dist_nearest     ?? null;
+  const lir     = data.last_interaction_result ?? null;
+
+  // lir → цвет и текст
+  let lirColor = '#7aafd4';
+  let lirText  = lir !== null ? lir.toFixed(2) : '—';
+  if (lir !== null) {
+    if (lir <= -0.4)      { lirColor = '#ff4455'; lirText = `${lir.toFixed(2)} ⚔`; }
+    else if (lir >= 0.8)  { lirColor = '#22ff66'; lirText = `${lir.toFixed(2)} ☠`; }
+    else if (lir <= -0.1) { lirColor = '#ff8844'; lirText = `${lir.toFixed(2)} 🛡`; }
+  }
+
+  stage1El.innerHTML = `
+    <div class="stage1-row">
+      <span class="stage1-label">Возраст</span>
+      <span class="stage1-val">${ageNorm !== null ? (ageNorm * 100).toFixed(1) + '%' : '—'}</span>
+    </div>
+    <div class="stage1-row">
+      <span class="stage1-label">Ближ. геном</span>
+      <span class="stage1-val">${gdist !== null ? gdist.toFixed(3) : '—'}</span>
+    </div>
+    <div class="stage1-row">
+      <span class="stage1-label">Взаимодействие</span>
+      <span class="stage1-val" style="color:${lirColor}">${lirText}</span>
+    </div>
+  `;
+
   const key = topologyKey(data);
   if (wasHidden || !cy || key !== currentTopology) {
     requestAnimationFrame(() => buildGraph(data));
@@ -416,9 +520,11 @@ export function showBrain(data) {
   }
 }
 
+
 export function notifyDead() {
   window.dispatchEvent(new CustomEvent('creature-dead'));
 }
+
 
 export function initInspector() {
   initResize();

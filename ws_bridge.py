@@ -8,24 +8,23 @@ import pathlib
 
 FRONTEND_DIR = pathlib.Path(__file__).parent / "frontend"
 
-
 class WSBridge:
     def __init__(self, host="localhost", port=8765, http_port=8080):
-        self.host       = host
-        self.port       = port
-        self.http_port  = http_port
-        self.clients    = set()
-        self._server    = None
-        self._paused    = False
-        self.world      = None
+        self.host = host
+        self.port = port
+        self.http_port = http_port
+        self.clients = set()
+        self._server = None
+        self._paused = False
+        self.world = None
 
         # ── Старт симуляции ───────────────────────────────────
         # Устанавливается когда клиент отправляет {"cmd": "start", "config": {...}}
-        self._start_event: asyncio.Event  = asyncio.Event()
-        self._start_config: dict | None   = None
+        self._start_event: asyncio.Event = asyncio.Event()
+        self._start_config: dict | None = None
 
     # ─────────────────────────────────────────────────────────
-    #  Публичный метод: ждать старта от клиента
+    # Публичный метод: ждать старта от клиента
     # ─────────────────────────────────────────────────────────
     async def wait_for_start(self) -> dict:
         """
@@ -36,7 +35,7 @@ class WSBridge:
         return self._start_config or {}
 
     # ─────────────────────────────────────────────────────────
-    #  WebSocket handler
+    # WebSocket handler
     # ─────────────────────────────────────────────────────────
     async def _handler(self, websocket):
         self.clients.add(websocket)
@@ -90,7 +89,7 @@ class WSBridge:
             self.clients.discard(websocket)
 
     # ─────────────────────────────────────────────────────────
-    #  Отправка данных о мозге
+    # Отправка данных о мозге
     # ─────────────────────────────────────────────────────────
     async def _send_brain(self, websocket, uid: int = -1, index: int = -1):
         if not self.world:
@@ -111,24 +110,29 @@ class WSBridge:
             return
 
         data = {
-            "type":         "brain",
-            "creature_id":  c.uid,
-            "generation":   c.generation,
-            "species_id":   c.species_id % 10000,
+            "type": "brain",
+            "creature_id": c.uid,
+            "generation": c.generation,
+            "species_id": c.species_id % 10000,
             "hidden_nodes": len([n for n in c.brain._all_nodes()
-                                 if n.startswith("h_")]),
+                                  if n.startswith("h_")]),
             "genome": {
-                "speed":      round(c.genome.speed,      2),
-                "size":       round(c.genome.size,       2),
+                "speed":      round(c.genome.speed, 2),
+                "size":       round(c.genome.size, 2),
                 "metabolism": round(c.genome.metabolism, 2),
-                "fertility":  round(c.genome.fertility,  2),
+                "fertility":  round(c.genome.fertility, 2),
                 "aggression": round(c.genome.aggression, 2),
                 "plasticity": round(c.genome.plasticity, 2),
-                "diet":       round(c.genome.diet,       2),
-                "color_hue":  round(c.genome.color_hue,  2),
+                "diet":       round(c.genome.diet, 2),
+                "color_hue":  round(c.genome.color_hue, 2),
             },
-            "energy":      round(c.energy, 1),
-            "age":         c.age,
+            "energy": round(c.energy, 1),
+            "age":    c.age,
+            # ── Этап 1: новые поля инспектора ─────────────────
+            "age_normalized":         round(min(c.age / 1000.0, 1.0), 3),
+            "genome_dist_nearest":    round(getattr(c, "genome_dist_nearest", 0.0), 3),
+            "last_interaction_result": round(getattr(c, "last_interaction_result", 0.0), 3),
+            # ──────────────────────────────────────────────────
             "connections": [
                 {"src": conn.src, "dst": conn.dst, "weight": round(conn.weight, 3)}
                 for conn in c.brain.connections
@@ -138,7 +142,7 @@ class WSBridge:
         await websocket.send(json.dumps(data))
 
     # ─────────────────────────────────────────────────────────
-    #  Запуск серверов
+    # Запуск серверов
     # ─────────────────────────────────────────────────────────
     async def start(self):
         self._server = await websockets.serve(self._handler, self.host, self.port)
@@ -151,7 +155,7 @@ class WSBridge:
         print(f"[HTTP] Фронтенд на http://{self.host}:{self.http_port}/index.html")
 
     # ─────────────────────────────────────────────────────────
-    #  Отправка состояния мира
+    # Отправка состояния мира
     # ─────────────────────────────────────────────────────────
     async def send_state(self, world):
         if not self.clients:
@@ -162,7 +166,7 @@ class WSBridge:
         websockets.broadcast(self.clients, self._pack(world))
 
     # ─────────────────────────────────────────────────────────
-    #  Чтение команды из буфера
+    # Чтение команды из буфера
     # ─────────────────────────────────────────────────────────
     async def read_command(self):
         if hasattr(self, "_pending_speed"):
@@ -172,7 +176,7 @@ class WSBridge:
         return None
 
     # ─────────────────────────────────────────────────────────
-    #  Сериализация состояния мира
+    # Сериализация состояния мира
     # ─────────────────────────────────────────────────────────
     def _pack(self, world) -> bytes:
         creatures = world.creatures
@@ -180,34 +184,40 @@ class WSBridge:
         corpses   = world.corpses
 
         buf = bytearray()
-        buf += struct.pack("<I H H H f",
+
+        buf += struct.pack(
+            "<IHHHf",
             world.tick_count,
             len(creatures),
             len(food),
             len(corpses),
             world.ecology.time_of_day,
         )
+
         for c in creatures:
-            flags = 0
-            if c.uid in world._attacking_this_tick:
-                flags |= 0b00000001
-            if c.just_ate:
-                flags |= 0b00000010
-            buf += struct.pack("<I ffffffff B",
-                c.uid,
-                c.x, c.y, c.angle,
-                c.genome.size,
+            age_norm = min(c.age / 1000.0, 1.0)
+            buf += struct.pack(
+                "<fffffffIHHIBxxxf",
+                c.x,
+                c.y,
+                c.angle,
                 min(1.0, c.energy / c.max_energy),
-                c.genome.color_hue,
                 c.genome.diet,
-                c.genome.aggression,
-                flags,
+                c.genome.color_hue,
+                c.genome.size,
+                c.uid,
+                c.generation,
+                len([n for n in c.brain._all_nodes() if n.startswith("h_")]),
+                c.species_id % 100000,
+                (1 if c.uid in world._attacking_this_tick else 0) |
+                (2 if getattr(c, "just_ate", False) else 0),
+                age_norm,
             )
+
         for f in food:
             buf += struct.pack("<ff", f.x, f.y)
+
         for corp in corpses:
-            buf += struct.pack("<fffH",
-                corp.x, corp.y, corp.size,
-                min(corp.age, 65535),
-            )
+            buf += struct.pack("<fffH", corp.x, corp.y, corp.size, min(corp.age, 65535))
+
         return bytes(buf)

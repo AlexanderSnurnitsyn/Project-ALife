@@ -5,8 +5,10 @@ import { updateStats, updateGeneration,
          initSetupMenu, showSetupMenu, hideSetupMenu } from './ui.js';
 import { showBrain, notifyDead, initInspector } from './brain.js';
 
-const WS_URL        = 'ws://127.0.0.1:8765';
+
+const WS_URL          = 'ws://127.0.0.1:8765';
 const RECONNECT_DELAY = 2000;
+
 
 const state = {
   paused:        false,
@@ -18,8 +20,10 @@ const state = {
   simRunning:    false,   // true после получения sim_started / sim_running
 };
 
+
 const INSPECT_INTERVAL = 500;
 let ws = null;
+
 
 // ── WebSocket ──────────────────────────────────────────────────────────────────
 function connect() {
@@ -49,6 +53,7 @@ function connect() {
   };
 }
 
+
 // ── JSON-сообщения от сервера ─────────────────────────────────────────────────
 function handleJson(msg) {
   switch (msg.type) {
@@ -77,7 +82,19 @@ function handleJson(msg) {
         deselect();
       } else {
         state.selectedUid = msg.creature_id;
-        showBrain(msg);
+
+        // ── Этап 1: передаём новые поля в showBrain ──────────────────────────
+        // ws_bridge.py добавил три поля в JSON-ответ типа 'brain'.
+        // showBrain / brain.js ждёт их для отображения в инспекторе.
+        // Используем ?? undefined чтобы не затирать значение если поле отсутствует
+        // (старые версии сервера без Этапа 1 не сломаются).
+        showBrain({
+          ...msg,
+          age_normalized:          msg.age_normalized          ?? undefined,
+          genome_dist_nearest:     msg.genome_dist_nearest     ?? undefined,
+          last_interaction_result: msg.last_interaction_result ?? undefined,
+        });
+
         updateGeneration(msg.generation);
       }
       break;
@@ -99,10 +116,12 @@ function handleJson(msg) {
   }
 }
 
+
 // ── Команды к серверу ─────────────────────────────────────────────────────────
 function sendStart(config) {
   send({ cmd: 'start', config });
 }
+
 
 export function sendPause() {
   send({ cmd: 'pause' });
@@ -112,6 +131,7 @@ export function sendPause() {
   btn.textContent = state.paused ? '▶ Продолжить' : '⏸ Пауза';
 }
 
+
 export function sendSpeed(value) {
   send({ cmd: 'set_speed', value });
   state.speed = value;
@@ -119,6 +139,7 @@ export function sendSpeed(value) {
     b.classList.toggle('active', Number(b.dataset.speed) === value);
   });
 }
+
 
 export function inspectByIndex(index) {
   state.selectedIndex = index;
@@ -129,6 +150,7 @@ export function inspectByIndex(index) {
   document.getElementById('inspector').classList.remove('hidden');
 }
 
+
 export function deselect() {
   state.selectedIndex = -1;
   state.selectedUid   = -1;
@@ -136,6 +158,7 @@ export function deselect() {
   clearSelectedCreature();
   document.getElementById('inspector').classList.add('hidden');
 }
+
 
 function tickInspect(now) {
   if (document.getElementById('inspector').classList.contains('hidden')) return;
@@ -149,11 +172,13 @@ function tickInspect(now) {
   }
 }
 
+
 function send(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(obj));
   }
 }
+
 
 // ── UI-утилиты ────────────────────────────────────────────────────────────────
 function setStatus(online) {
@@ -161,6 +186,7 @@ function setStatus(online) {
   el.textContent = online ? '● online' : '● offline';
   el.className   = `badge ${online ? 'connected' : 'disconnected'}`;
 }
+
 
 export function addEvent(text) {
   const list = document.getElementById('event-list');
@@ -170,6 +196,7 @@ export function addEvent(text) {
   while (list.children.length > 50) list.lastChild.remove();
 }
 
+
 export function showToast(text) {
   const el = document.createElement('div');
   el.className   = 'toast';
@@ -177,6 +204,7 @@ export function showToast(text) {
   document.getElementById('toasts').append(el);
   setTimeout(() => el.remove(), 3000);
 }
+
 
 // ── Инициализация ─────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {

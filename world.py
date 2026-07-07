@@ -18,26 +18,21 @@ from boids import batch_boids
 
 # ── Дефолтный конфиг ─────────────────────────────────────────
 DEFAULT_CONFIG: dict = {
-    # Популяция
     "initial_population":    120,
     "initial_predators":     8,
     "population_limit":      500,
     "min_reproduce_age":     5,
     "reproduce_radius":      80.0,
-    # Боёвка
     "attack_radius":         15.0,
     "attack_cooldown":       10,
     "scavenge_radius":       12.0,
-    # Еда (передаётся в EcologySystem)
     "food_max":              300,
     "day_length":            1000,
-    # Мутации
     "mutation_chance":       0.60,
     "mutation_sigma":        0.05,
     "brain_noise_scale":     0.1,
     "brain_add_neuron_prob": 0.15,
 }
-
 
 WORLD_SIZE = 1200
 _HALF      = WORLD_SIZE / 2.0
@@ -54,6 +49,7 @@ class SpatialGrid:
         self.cell_size  = cell_size
         self.n_cells    = math.ceil(world_size / cell_size)
         self.grid: dict[tuple[int, int], list] = {}
+        # _genome_dist_cache убран отсюда — он принадлежит World, не Grid
 
     def _key(self, x: float, y: float) -> tuple[int, int]:
         return (int(x // self.cell_size) % self.n_cells,
@@ -148,8 +144,8 @@ def _batch_sense(alive: list, food: list, corpses: list,
             dtype=np.float32
         )
         genome_t  = torch.from_numpy(genome_np)
-        gdiff     = genome_t.unsqueeze(1) - genome_t.unsqueeze(0)  # (N, N, 8)
-        gdist_mat = (gdiff ** 2).sum(dim=2).sqrt() / len(genes)    # (N, N)
+        gdiff     = genome_t.unsqueeze(1) - genome_t.unsqueeze(0)
+        gdist_mat = (gdiff ** 2).sum(dim=2).sqrt() / len(genes)
         gdist_mat.fill_diagonal_(float("inf"))
         min_gdist, _ = gdist_mat.min(dim=1)
         genome_dist_sig = min_gdist.clamp(0.0, 1.0)
@@ -187,10 +183,9 @@ def _batch_sense(alive: list, food: list, corpses: list,
     own_energy = torch.from_numpy(enrg_np)
     pain       = torch.from_numpy(pain_np)
 
-    # ── Новые сигналы (возраст, геномное расстояние, взаимодействие) ──
-    age_l   = [min(1.0, c.age / 1000.0)          for c in alive]
+    age_l   = [min(1.0, c.age / 1000.0) for c in alive]
     gdist_l = genome_dist_sig.tolist()
-    inter_l = [c.last_interaction_result          for c in alive]
+    inter_l = [c.last_interaction_result for c in alive]
 
     fd_l   = food_detected.tolist();      fdist_l = food_dist_signal.tolist()
     fang_l = food_rel_angle.tolist();     cdist_l = cre_dist_signal.tolist()
@@ -249,7 +244,6 @@ class World:
         cfg = {**DEFAULT_CONFIG, **(config or {})}
         self._cfg = cfg
 
-        # ── Параметры из конфига ──────────────────────────────
         self._population_limit   = int(cfg["population_limit"])
         self._initial_population = int(cfg["initial_population"])
         self._initial_predators  = int(cfg["initial_predators"])
@@ -264,12 +258,13 @@ class World:
         self._brain_noise_scale     = float(cfg["brain_noise_scale"])
         self._brain_add_neuron_prob = float(cfg["brain_add_neuron_prob"])
 
-        # ── Состояние мира ────────────────────────────────────
         self.tick_count = 0
         self.ecology    = EcologySystem()
         self.events: list[dict] = []
         self._first_hidden_neuron = False
         self._max_generation      = 0
+        # Кэш геномных расстояний для инспектора (uid → float)
+        self._genome_dist_cache: dict[int, float] = {}
 
         if hasattr(self.ecology, "FOOD_MAX"):
             self.ecology.FOOD_MAX  = int(cfg["food_max"])
@@ -280,7 +275,6 @@ class World:
         self._grid_corp = SpatialGrid(WORLD_SIZE, cell_size=100.0)
         self._boids_cache: list[dict] = []
 
-        # ── Начальная популяция ───────────────────────────────
         self.creatures: list[Creature] = [
             Creature(Genome.random()) for _ in range(self._initial_population)
         ]
@@ -308,8 +302,9 @@ class World:
         self._attacking_this_tick.clear()
 
         for c in self.creatures:
-            c.just_ate         = False
-            c.just_took_damage = False
+            c.just_ate            = False
+            c.just_took_damage    = False
+            c.last_interaction_result *= 0.85   # плавное затухание каждый тик
 
         self.ecology.tick(self.creatures)
         self._tick_cooldowns()
@@ -335,6 +330,7 @@ class World:
 
         inputs_list  = _batch_sense(alive, self.ecology.food, self.corpses,
                                     self._boids_cache)
+        self._update_genome_dist_cache(alive, inputs_list)
         outputs_list = batch_forward(alive, inputs_list)
 
         for c, outputs in zip(alive, outputs_list):
@@ -358,7 +354,6 @@ class World:
         self.corpses = [corp for corp in self.corpses if not corp.decayed]
         self._check_milestones()
 
-        # ── Адаптивный DEVICE ────────────────────────────────
         tick_ms    = (time.perf_counter() - t0) * 1000
         old_device = SCHEDULER.device
         if SCHEDULER.record(tick_ms):
@@ -383,8 +378,6 @@ class World:
             for target in neighbors:
                 if target is attacker or not target.alive:
                     continue
-                # Смягчённый порог: мозг теперь сам управляет агрессией
-                # через genome_dist_nearest и last_interaction_result
                 if self._genetic_distance(attacker, target) < 0.05:
                     continue
                 dx = (attacker.x - target.x + _HALF) % WORLD_SIZE - _HALF
@@ -393,16 +386,16 @@ class World:
                     damage = attacker.genome.size * attacker.genome.aggression * 40
                     target.energy           -= damage
                     target.just_took_damage  = True
-                    target.last_interaction_result = -1.0   # цель запоминает: меня атаковали
+                    target.last_interaction_result = -1.0
                     attacker.energy         -= 5
                     if target.genome.aggression > 0.5:
-                        attacker.energy                -= target.genome.size * 5
-                        attacker.just_took_damage       = True
-                        attacker.last_interaction_result = -0.5  # атакующий получил сдачи
+                        attacker.energy                  -= target.genome.size * 5
+                        attacker.just_took_damage         = True
+                        attacker.last_interaction_result  = -0.5
                     if target.energy <= 0:
                         target.alive     = False
                         attacker.energy += 40 * target.genome.size
-                        attacker.last_interaction_result = 1.0   # атакующий: успешное убийство
+                        attacker.last_interaction_result = 1.0
                     self._attack_cooldowns[attacker.uid] = self._attack_cooldown
                     self._attacking_this_tick.add(attacker.uid)
                     break
@@ -428,6 +421,13 @@ class World:
                     break
         if eaten:
             self.corpses = [corp for corp in self.corpses if id(corp) not in eaten]
+
+    # ── Кэш геномных расстояний (для инспектора) ─────────────
+    def _update_genome_dist_cache(self, alive: list, inputs_list: list[dict]):
+        self._genome_dist_cache = {
+            c.uid: inputs["genome_dist_nearest"]
+            for c, inputs in zip(alive, inputs_list)
+        }
 
     # ── Размножение через грид ────────────────────────────────
     def _reproduce_grid(self):
@@ -514,7 +514,8 @@ class World:
         def complexity(br: Brain):
             return (br.n_hidden, float(br.W_out.norm()))
 
-        dom, rec = (a.brain, b.brain) if complexity(a.brain) >= complexity(b.brain)                    else (b.brain, a.brain)
+        dom, rec = (a.brain, b.brain) if complexity(a.brain) >= complexity(b.brain) \
+                                      else (b.brain, a.brain)
 
         new_W_out = dom.W_out.clone()
         new_W_in  = dom.W_in.clone()  if dom.n_hidden > 0 else None

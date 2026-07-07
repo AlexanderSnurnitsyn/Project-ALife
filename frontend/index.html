@@ -94,9 +94,7 @@
       font-size: 0.78rem;
       color: var(--text);
     }
-    .preset-chip-name {
-      cursor: pointer;
-    }
+    .preset-chip-name { cursor: pointer; }
     .preset-chip-name:hover { color: var(--accent); }
     .preset-chip-del {
       background: none;
@@ -215,12 +213,46 @@
       cursor: pointer;
       transition: opacity 0.15s;
     }
-    #btn-start-sim:hover { opacity: 0.85; }
+    #btn-start-sim:hover  { opacity: 0.85; }
     #btn-start-sim:active { opacity: 0.7; }
 
-    /* Responsive: одна колонка на узких экранах */
     @media (max-width: 600px) {
       #setup-form { grid-template-columns: 1fr; }
+    }
+
+    /* ── Этап 1: стили блока stage1-stats в инспекторе ───── */
+    .stage1-stats {
+      padding: 8px 12px 4px;
+      border-top: 1px solid var(--border);
+      margin-top: 2px;
+    }
+    .stage1-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 3px 0;
+    }
+    .stage1-label {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+    .stage1-val {
+      font-size: 0.8rem;
+      color: #7aafd4;
+      font-variant-numeric: tabular-nums;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* ── Этап 1: легенда — рекуррентные узлы ─────────────── */
+    .legend-recurrent {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border: 1.5px solid #7b61ff;
+      clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
+      background: transparent;
     }
   </style>
 </head>
@@ -330,7 +362,15 @@
         <div class="legend-item"><div class="legend-dot" style="background:#ff5252"></div><span>атака</span></div>
         <div class="legend-item"><div class="legend-line" style="background:#00e57a"></div><span>возбуждение</span></div>
         <div class="legend-item"><div class="legend-line" style="background:#ff4060"></div><span>торможение</span></div>
+        <!-- ── Этап 1: новые элементы легенды ──────────────── -->
+        <div class="legend-item"><div class="legend-dot" style="background:#ff2233"></div><span>атакован</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#22ff66"></div><span>убил</span></div>
+        <div class="legend-item">
+          <div class="legend-recurrent"></div>
+          <span>prev_out</span>
+        </div>
       </div>
+      <!-- genome-grid + stage1-stats вставляются динамически через brain.js -->
       <div id="genome-grid"></div>
     </div>
 
